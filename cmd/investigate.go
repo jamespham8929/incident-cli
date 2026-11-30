@@ -32,6 +32,7 @@ and ranks which events most likely caused the incident.`,
 	cmd.Flags().String("github-env", "production", "Deployment environment to read; empty for all")
 	cmd.Flags().Bool("github-size-deploys", true, "Ask GitHub how much changed between deploys, for the magnitude signal")
 	cmd.Flags().String("graph", "", "Service dependency graph JSON, so upstream changes rank as plausible causes")
+	cmd.Flags().String("priors", "", "Type priors JSON from incident priors fit, in place of the built-in ones")
 	cmd.Flags().String("prometheus-url", "", "Prometheus to read metric anomalies from")
 	cmd.Flags().String("anomaly-queries", "", "JSON file of metrics to watch for sustained shifts (needs --prometheus-url)")
 	cmd.Flags().Duration("anomaly-baseline", timeline.DefaultAnomalyConfig().Baseline, "History before the window that counts as normal")
@@ -55,6 +56,7 @@ func runInvestigate(cmd *cobra.Command, args []string) error {
 	ghEnv, _ := cmd.Flags().GetString("github-env")
 	ghSize, _ := cmd.Flags().GetBool("github-size-deploys")
 	graphPath, _ := cmd.Flags().GetString("graph")
+	priorsPath, _ := cmd.Flags().GetString("priors")
 	promURL, _ := cmd.Flags().GetString("prometheus-url")
 	anomalyPath, _ := cmd.Flags().GetString("anomaly-queries")
 	anomalyBaseline, _ := cmd.Flags().GetDuration("anomaly-baseline")
@@ -127,6 +129,13 @@ func runInvestigate(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("loading dependency graph: %w", err)
 		}
 		cfg.Graph = graph
+	}
+	if priorsPath != "" {
+		priors, err := timeline.LoadPriors(priorsPath)
+		if err != nil {
+			return fmt.Errorf("loading type priors: %w", err)
+		}
+		cfg.TypePriors = priors
 	}
 
 	events, err := timeline.Gather(at, window, sources...)

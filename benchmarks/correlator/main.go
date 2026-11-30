@@ -89,14 +89,27 @@ func main() {
 	downstreamDecay := flag.Float64("downstream-decay", timeline.DefaultGraphConfig().DownstreamDecay,
 		"relevance multiplier per hop toward a consumer")
 	exportDir := flag.String("export", "", "also write the trials as scenario files for platform-mcp's eval, into this directory")
+	priorsPath := flag.String("priors", "", "type priors file from incident priors fit, in place of the built-in ones")
 	flag.Parse()
 
 	rng := rand.New(rand.NewSource(*seed))
 	services := allServices()
 
-	exact := timeline.NewCorrelator(timeline.DefaultConfig())
-
+	exactCfg := timeline.DefaultConfig()
 	graphCfg := timeline.DefaultConfig()
+	priorsName := "built-in"
+	if *priorsPath != "" {
+		priors, err := timeline.LoadPriors(*priorsPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		exactCfg.TypePriors = priors
+		graphCfg.TypePriors = priors
+		priorsName = *priorsPath
+	}
+	exact := timeline.NewCorrelator(exactCfg)
+
 	decay := timeline.DefaultGraphConfig()
 	decay.UpstreamDecay = *upstreamDecay
 	decay.DownstreamDecay = *downstreamDecay
@@ -138,8 +151,9 @@ func main() {
 
 	fmt.Printf("\nsynthetic incidents: %d, noise events each: %d, upstream causes: %.0f%%, seed: %d\n",
 		*trials, *noise, *upstreamShare*100, *seed)
-	fmt.Printf("graph decay: %.2f per hop upstream, %.2f per hop downstream\n\n",
+	fmt.Printf("graph decay: %.2f per hop upstream, %.2f per hop downstream\n",
 		*upstreamDecay, *downstreamDecay)
+	fmt.Printf("type priors: %s\n\n", priorsName)
 	fmt.Printf("%-24s %12s %8s\n", "", "precision@1", "MRR")
 	fmt.Printf("%-24s %12.3f %8.3f\n", "exact-service match", exactAll.precision(), exactAll.meanReciprocalRank())
 	fmt.Printf("%-24s %12.3f %8.3f\n", "dependency graph", graphAll.precision(), graphAll.meanReciprocalRank())

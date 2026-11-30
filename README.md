@@ -243,6 +243,28 @@ minutes before the page can still outrank a chaos run from twenty minutes
 before. [ADR 0005](docs/adr/0005-chaos-runs-as-candidate-causes.md) explains the
 choices.
 
+### Learning the type priors
+
+The built-in type priors are rough field intuition. If you know the cause of
+past incidents, `incident priors fit` can update them. Each labeled run lists
+the candidates the ranking saw, and marks the ones that caused the incident.
+
+```bash
+./incident priors fit --labels runs.json --groups tuning,held-out --out priors.json
+./incident investigate --service checkout --events events.json --priors priors.json
+```
+
+Each built-in prior counts as `--strength` candidates, 10 by default. Then
+each labeled candidate of that type counts once, as a cause or not. The
+learned prior is the mean of the result, which is a Beta-Binomial update. The
+output also shows a 90% range, so a type with few candidates shows how little
+the runs say about it. Types the runs never saw keep the built-in prior.
+
+The format is `incident-cli/labeled-runs/v1`, and
+[docs/priors-json.md](docs/priors-json.md) has both files. platform-mcp's
+incident gym writes labeled runs with `gym replay --labels`. `--groups` fits
+on some runs and leaves the rest for testing.
+
 ### Output for other tools
 
 `--output json` prints the timeline and the ranked causes as one JSON document.
@@ -309,6 +331,7 @@ go run ./benchmarks/correlator -trials 4000 -noise 12 -upstream 0.35
 ```
 synthetic incidents: 4000, noise events each: 12, upstream causes: 35%, seed: 7
 graph decay: 0.60 per hop upstream, 0.35 per hop downstream
+type priors: built-in
 
                           precision@1      MRR
 exact-service match             0.809    0.895

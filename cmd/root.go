@@ -26,6 +26,7 @@ MTTR tracking, and post-mortem generation.`,
 	root.AddCommand(newListCmd())
 	root.AddCommand(newInvestigateCmd())
 	root.AddCommand(newPostmortemCmd())
+	root.AddCommand(newPriorsCmd())
 	return root
 }
 
