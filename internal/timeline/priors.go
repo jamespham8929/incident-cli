@@ -138,8 +138,10 @@ func FitPriors(runs []LabeledRun, base map[EventSource]float64, strength float64
 		if p <= 0 || p >= 1 {
 			return nil, fmt.Errorf("the base prior for %q is %v, but it must be between 0 and 1", s, p)
 		}
-		a := strength*p + float64(causes[s])
-		b := strength*(1-p) + float64(n-causes[s])
+		// The conversions stop arm64 from fusing a multiply and an add, so
+		// the result is the same on every machine.
+		a := float64(strength*p) + float64(causes[s])
+		b := float64(strength*(1-p)) + float64(n-causes[s])
 		fits = append(fits, PriorFit{
 			Source: s, Base: p, Events: n, Causes: causes[s],
 			Learned: a / (a + b),
@@ -167,16 +169,23 @@ type FitInfo struct {
 	Sources  []PriorFit `json:"sources"`
 }
 
-// NewPriorsFile builds a priors file from a fit.
+// NewPriorsFile builds a priors file from a fit. It rounds every number to
+// four places. More digits would claim a precision the runs do not have, and
+// the last digits of the range can differ between machines.
 func NewPriorsFile(fits []PriorFit, info FitInfo) PriorsFile {
 	f := PriorsFile{Schema: PriorsSchema, Priors: map[EventSource]float64{}}
-	for _, fit := range fits {
+	rounded := make([]PriorFit, len(fits))
+	for i, fit := range fits {
+		fit.Learned, fit.Low, fit.High = round4(fit.Learned), round4(fit.Low), round4(fit.High)
+		rounded[i] = fit
 		f.Priors[fit.Source] = fit.Learned
 	}
-	info.Sources = fits
+	info.Sources = rounded
 	f.Fit = &info
 	return f
 }
+
+func round4(x float64) float64 { return math.Round(x*1e4) / 1e4 }
 
 // LoadPriors reads a priors file and returns the built-in priors with the
 // file's values in place of theirs.

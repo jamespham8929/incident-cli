@@ -157,8 +157,8 @@ func TestPriorsFileRoundTrip(t *testing.T) {
 
 	priors, err := LoadPriors(path)
 	require.NoError(t, err)
-	assert.InDelta(t, 9.0/11, priors[SourceDeploy], 1e-12)
-	assert.InDelta(t, 6.5/11, priors[SourceMetricAnomaly], 1e-12)
+	assert.Equal(t, 0.8182, priors[SourceDeploy], "9/11, rounded to four places")
+	assert.Equal(t, 0.5909, priors[SourceMetricAnomaly], "6.5/11, rounded to four places")
 	assert.Equal(t, defaultTypePriors[SourceFeatureFlag], priors[SourceFeatureFlag], "a source the file leaves out keeps the built-in prior")
 	assert.Equal(t, 0.90, defaultTypePriors[SourceDeploy], "loading must not change the built-in priors")
 }

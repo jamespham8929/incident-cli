@@ -37,13 +37,13 @@ versioned by their `schema` field.
 ```json
 {
   "schema": "incident-cli/priors/v1",
-  "priors": {"deploy": 0.545, "metric_anomaly": 0.294},
+  "priors": {"deploy": 0.5455, "metric_anomaly": 0.2944},
   "fit": {
     "strength": 10,
     "runs": 15,
     "groups": ["tuning", "held-out"],
     "sources": [
-      {"source": "deploy", "base": 0.9, "events": 12, "causes": 3, "learned": 0.545, "low": 0.37, "high": 0.72}
+      {"source": "deploy", "base": 0.9, "events": 12, "causes": 3, "learned": 0.5455, "low": 0.3719, "high": 0.7142}
     ]
   }
 }
@@ -53,6 +53,8 @@ versioned by their `schema` field.
   must be from 0 to 1. Sources it leaves out keep the built-in prior.
 - `fit` records how the priors were learned. `investigate` does not read it.
   `low` and `high` bound the central 90% of the belief after the update.
+- Every number is rounded to four places. The runs do not support more, and
+  rounding keeps the file the same on every machine.
 
 ## Changing the formats
 
