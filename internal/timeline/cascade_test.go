@@ -219,3 +219,96 @@ func TestLoadAnomalyQueriesRejectAnUnknownKind(t *testing.T) {
 }
 
 func writeFile(path, body string) error { return os.WriteFile(path, []byte(body), 0o600) }
+
+// measured is an anomaly from a named query, with the values the detector
+// saw. callerViewOf marks a query that the service's callers measure.
+func measured(service, query, callerViewOf string, baseline, value, minutesBefore float64) Event {
+	e := anomaly("anomaly:"+query+":"+service, service, AnomalyKindHealth, minutesBefore)
+	e.Metadata["query"] = query
+	e.Metadata["baseline_median"] = short(baseline)
+	e.Metadata["value"] = short(value)
+	if callerViewOf != "" {
+		e.Metadata["caller_view_of"] = callerViewOf
+	}
+	return e
+}
+
+// hopEvents builds a latency cascade from mean latencies, in seconds. Each
+// service has its own handlers' latency and its callers' view of it.
+// frontend's callers are not measured, like a load balancer that exports
+// nothing.
+func hopEvents(checkoutCallers, checkoutOwn, inventoryCallers float64) []Event {
+	return []Event{
+		measured("frontend", "mean_latency", "", 0.001, 0.001+checkoutCallers, 3),
+		measured("checkout", "upstream_mean_latency", "mean_latency", 0.001, 0.001+checkoutCallers, 3),
+		measured("checkout", "mean_latency", "", 0.001, 0.001+checkoutOwn, 3),
+		measured("inventory", "upstream_mean_latency", "mean_latency", 0.0005, 0.0005+inventoryCallers, 3),
+	}
+}
+
+func TestAServiceThatAddsDelayOnBothSidesIsWhereTheFailureStarts(t *testing.T) {
+	// The gym's checkout-latency scenario. tc on checkout delays its requests
+	// to inventory and its replies to frontend. frontend sees checkout 0.94s
+	// slower, checkout's handlers are 0.51s slower, and checkout sees
+	// inventory 0.51s slower. inventory's own handlers stay fast.
+	ranked := rankWith(t, shopGraph(), hopEvents(0.938, 0.511, 0.511))
+	require.Equal(t, "checkout", ranked[0].Event.Service, "ranking: %v", ids(ranked))
+
+	top := ranked[0].Components
+	assert.Equal(t, 1.0, top.Service)
+	assert.Equal(t, "anomalies run from frontend to checkout, where the failure starts, and checkout adds to mean_latency on both sides of itself", top.ServiceRelation)
+
+	inv := byID(ranked, "anomaly:upstream_mean_latency:inventory").Components
+	assert.Equal(t, 0.5, inv.Cascade)
+	assert.Equal(t, "measured by checkout, which adds this shift itself", inv.CascadeReason)
+}
+
+func TestADelayThatPassesThroughLeadsOnToTheDependency(t *testing.T) {
+	// inventory-latency. checkout's handlers are as slow as frontend sees
+	// them, so the delay passes through checkout and comes from inventory.
+	ranked := rankWith(t, shopGraph(), hopEvents(0.433, 0.433, 0.433))
+	require.Equal(t, "anomaly:upstream_mean_latency:inventory", ranked[0].Event.ID, "ranking: %v", ids(ranked))
+	assert.Equal(t, "anomalies run from frontend through checkout to inventory, where the failure starts", ranked[0].Components.ServiceRelation)
+}
+
+func TestOneSlowHopDoesNotSayWhichEndIsAtFault(t *testing.T) {
+	// frontend-latency. Only frontend's calls to checkout are slow. A delay
+	// in frontend's network looks the same as one in checkout's, and
+	// frontend's own callers are not measured. The walk still goes on to
+	// checkout. This is a known miss.
+	events := []Event{
+		measured("frontend", "mean_latency", "", 0.001, 0.44, 3),
+		measured("checkout", "upstream_mean_latency", "mean_latency", 0.001, 0.44, 3),
+	}
+	ranked := rankWith(t, shopGraph(), events)
+	assert.Equal(t, "checkout", ranked[0].Event.Service, "ranking: %v", ids(ranked))
+
+	// checkout-timeout-config. checkout's short timeout fails its calls to
+	// inventory, and checkout passes the errors on to frontend. Its callers
+	// see what its handlers report, so it adds nothing on the way in.
+	events = []Event{
+		measured("frontend", "error_ratio", "", 0, 0.72, 3),
+		measured("checkout", "upstream_error_ratio", "error_ratio", 0, 0.70, 3),
+		measured("checkout", "error_ratio", "", 0, 0.72, 3),
+		measured("inventory", "upstream_error_ratio", "error_ratio", 0, 0.72, 3),
+	}
+	ranked = rankWith(t, shopGraph(), events)
+	assert.Equal(t, "inventory", ranked[0].Event.Service, "ranking: %v", ids(ranked))
+}
+
+func TestTheHopCheckCanBeTurnedOff(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Graph = shopGraph()
+	cfg.LinkShare = 0
+	ranked := NewCorrelator(cfg).Rank(page, hopEvents(0.938, 0.511, 0.511))
+	assert.Equal(t, "inventory", ranked[0].Event.Service, "without the check the walk goes too deep")
+}
+
+func TestAHopNeedsTheCallersView(t *testing.T) {
+	assert.False(t, hop{caller: 0, server: 0, seen: true}.addsShare(0.25))
+	assert.False(t, hop{caller: 1, server: 0}.addsShare(0.25), "no caller-side anomaly")
+	assert.False(t, hop{caller: 1, server: 0.8, seen: true}.addsShare(0.25))
+	assert.True(t, hop{caller: 1, server: 0.7, seen: true}.addsShare(0.25))
+	assert.True(t, hop{caller: -1, server: -0.5, seen: true}.addsShare(0.25), "a drop works the same way")
+	assert.False(t, hop{caller: 1, server: 0, seen: true}.addsShare(0))
+}

@@ -45,6 +45,13 @@ type AnomalyQuery struct {
 	// "load" for how much traffic arrives. A load shift does not mean the
 	// service is broken. A failure upstream of it can cut its traffic too.
 	Kind string `json:"kind,omitempty"`
+	// CallerViewOf names the query that measures the same thing from the
+	// service's own side. Set it on a query that a service's callers measure,
+	// such as their wait on the service, grouped by the service they call.
+	// The cascade pass compares the two to find where a shift is added. Use
+	// a mean for latency. A quantile from coarse buckets can read the same on
+	// both sides. See ADR 0007.
+	CallerViewOf string `json:"caller_view_of,omitempty"`
 }
 
 // The kinds of anomaly query.
@@ -102,7 +109,34 @@ func LoadAnomalyQueries(path string) ([]AnomalyQuery, error) {
 			return nil, fmt.Errorf("%s: query %q has kind %q, want health or load", path, q.Name, q.Kind)
 		}
 	}
+	if err := checkCallerViews(queries); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	return queries, nil
+}
+
+// checkCallerViews makes sure each caller view points at a health query that
+// measures the service's own side.
+func checkCallerViews(queries []AnomalyQuery) error {
+	byName := map[string]AnomalyQuery{}
+	for _, q := range queries {
+		byName[q.Name] = q
+	}
+	for _, q := range queries {
+		if q.CallerViewOf == "" {
+			continue
+		}
+		own, ok := byName[q.CallerViewOf]
+		switch {
+		case !ok:
+			return fmt.Errorf("query %q is the caller view of %q, which is not in the file", q.Name, q.CallerViewOf)
+		case own.CallerViewOf != "":
+			return fmt.Errorf("query %q is the caller view of %q, which is a caller view too", q.Name, own.Name)
+		case anomalyKind(q) != AnomalyKindHealth || anomalyKind(own) != AnomalyKindHealth:
+			return fmt.Errorf("query %q and %q must both be health queries to compare", q.Name, own.Name)
+		}
+	}
+	return nil
 }
 
 // PrometheusAnomalySource turns sustained metric shifts into candidate events.
@@ -243,6 +277,16 @@ func anomalyEvent(q AnomalyQuery, service string, s Shift) Event {
 	// A shift right at the threshold is weak evidence, one three times past
 	// it is as strong as this signal gets.
 	magnitude := clamp01(math.Abs(s.Z) / (3 * DefaultAnomalyConfig().Threshold))
+	meta := map[string]string{
+		"query":           q.Name,
+		"kind":            anomalyKind(q),
+		"baseline_median": short(s.BaselineMedian),
+		"value":           short(s.Value),
+		"robust_z":        strconv.FormatFloat(s.Z, 'f', 1, 64),
+	}
+	if q.CallerViewOf != "" {
+		meta["caller_view_of"] = q.CallerViewOf
+	}
 	return Event{
 		ID:        fmt.Sprintf("anomaly:%s:%s:%d", q.Name, service, s.Onset.Unix()),
 		Source:    SourceMetricAnomaly,
@@ -250,14 +294,19 @@ func anomalyEvent(q AnomalyQuery, service string, s Shift) Event {
 		Title:     fmt.Sprintf("%s %s to %s from a baseline of %s", q.Name, verb, short(s.Value), short(s.BaselineMedian)),
 		Timestamp: s.Onset,
 		Magnitude: magnitude,
-		Metadata: map[string]string{
-			"query":           q.Name,
-			"kind":            anomalyKind(q),
-			"baseline_median": short(s.BaselineMedian),
-			"value":           short(s.Value),
-			"robust_z":        strconv.FormatFloat(s.Z, 'f', 1, 64),
-		},
+		Metadata:  meta,
 	}
+}
+
+// anomalyShift is how far an anomaly moved from its baseline, in the query's
+// own units. It reads the values the event was built with.
+func anomalyShift(e Event) (float64, bool) {
+	v, err1 := strconv.ParseFloat(e.Metadata["value"], 64)
+	b, err2 := strconv.ParseFloat(e.Metadata["baseline_median"], 64)
+	if err1 != nil || err2 != nil {
+		return 0, false
+	}
+	return v - b, true
 }
 
 func anomalyKind(q AnomalyQuery) string {

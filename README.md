@@ -167,7 +167,9 @@ has to hold for three minutes. Watch saturation and dependency signals, not the
 SLI that paged, because a shift in the paging SLI is the incident itself.
 [ADR 0004](docs/adr/0004-metric-anomalies-as-candidate-causes.md) covers the
 detector and the prior. Mark a query `"kind": "load"` when it measures traffic,
-because a traffic drop does not mean a service is broken.
+because a traffic drop does not mean a service is broken. Mark a query that
+callers measure with `"caller_view_of"` and the name of the query for the
+service's own side, as the next section explains.
 
 ### Following a cascade
 
@@ -195,10 +197,30 @@ service's anomalies, so it ranks above them.
        scaled by 0.50: explained by anomalies on checkout, which frontend calls
 ```
 
-platform-mcp's incident gym found this. On its five recorded incidents, top-1
-went from 0 of 5 to 5 of 5. The rules were written after seeing those five, so
-the next scenarios are the real test.
-[ADR 0006](docs/adr/0006-symptoms-and-cascades.md) has the details.
+A caller measures each call, so a fault in the caller's own network makes
+its dependency look slow. Pair each caller-side query with the service's own
+side, for example a mean latency:
+
+```json
+[
+{"name": "mean_latency", "query": "sum by (service) (rate(http_request_duration_seconds_sum[2m])) / sum by (service) (rate(http_request_duration_seconds_count[2m]))"},
+{"name": "upstream_mean_latency", "query": "sum by (upstream) (rate(upstream_request_duration_seconds_sum[2m])) / sum by (upstream) (rate(upstream_request_duration_seconds_count[2m]))",
+ "service_label": "upstream", "caller_view_of": "mean_latency"}
+]
+```
+
+Then the walk compares the two sides of each hop. Say checkout's callers wait
+0.94s longer, but checkout's handlers are only 0.51s slower. If checkout also
+waits longer on inventory than inventory's handlers take, checkout adds delay
+on both sides of itself. The walk stops at checkout. Use a mean here, because
+a quantile from coarse buckets can read the same on both sides.
+
+platform-mcp's incident gym found both problems. The cascade pass took its
+first five incidents from 0 of 5 to 5 of 5. On ten held-out incidents, it got
+5 of 10, and four misses went one service too deep. The hop check fixes two of
+them. All 15 incidents have now shaped the rules, so the gym's next held-out
+set is the real test. [ADR 0006](docs/adr/0006-symptoms-and-cascades.md) and
+[ADR 0007](docs/adr/0007-where-a-shift-is-added.md) have the details.
 
 ### Ruling out chaos first
 

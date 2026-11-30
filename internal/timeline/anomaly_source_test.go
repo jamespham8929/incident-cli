@@ -184,3 +184,31 @@ func TestAnUpstreamAnomalyOutranksAnUnrelatedDeploy(t *testing.T) {
 	require.Len(t, ranked, 2)
 	assert.Equal(t, "a", ranked[0].Event.ID)
 }
+
+func TestLoadAnomalyQueriesChecksCallerViews(t *testing.T) {
+	path := t.TempDir() + "/q.json"
+	cases := map[string]string{
+		`[{"name":"up","query":"x","caller_view_of":"own"}]`:                                            `"up" is the caller view of "own", which is not in the file`,
+		`[{"name":"a","query":"x","caller_view_of":"b"},{"name":"b","query":"y","caller_view_of":"a"}]`: `"a" is the caller view of "b", which is a caller view too`,
+		`[{"name":"rps","query":"x","kind":"load"},{"name":"up","query":"y","caller_view_of":"rps"}]`:   `"up" and "rps" must both be health queries`,
+	}
+	for body, want := range cases {
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		_, err := LoadAnomalyQueries(path)
+		assert.ErrorContains(t, err, want)
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(`[{"name":"own","query":"x"},{"name":"up","query":"y","caller_view_of":"own"}]`), 0o600))
+	qs, err := LoadAnomalyQueries(path)
+	require.NoError(t, err)
+	e := anomalyEvent(qs[1], "inventory", Shift{Onset: time.Now(), BaselineMedian: 0.0005, Value: 0.51, Z: 40})
+	assert.Equal(t, "own", e.Metadata["caller_view_of"])
+	_, marked := anomalyEvent(qs[0], "inventory", Shift{Onset: time.Now(), Value: 1, Z: 9}).Metadata["caller_view_of"]
+	assert.False(t, marked)
+
+	d, ok := anomalyShift(e)
+	require.True(t, ok)
+	assert.InDelta(t, 0.5095, d, 1e-9)
+	_, ok = anomalyShift(Event{Metadata: map[string]string{"value": "x"}})
+	assert.False(t, ok)
+}

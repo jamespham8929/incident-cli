@@ -74,6 +74,11 @@ type Config struct {
 	// a service. Anomalies come in one-minute steps, so a cascade can look a
 	// step late.
 	CascadeSlack time.Duration
+	// LinkShare is the part of a shift a service must add on both sides of
+	// itself before the cascade pass blames it instead of a dependency it
+	// calls. It needs anomaly queries that mark the callers' view. Zero turns
+	// the check off. See ADR 0007.
+	LinkShare float64
 }
 
 // DefaultConfig returns a sensible starting model. The weights lean on service
@@ -88,6 +93,7 @@ func DefaultConfig() Config {
 		MagnitudeWeight: 0.25,
 		ExplainedFactor: 0.5,
 		CascadeSlack:    time.Minute,
+		LinkShare:       0.25,
 	}
 }
 
@@ -179,7 +185,7 @@ func (c *Correlator) Rank(inc Incident, events []Event) []Candidate {
 		for i, cand := range candidates {
 			in[i] = cand.Event
 		}
-		if cs := findCascade(inc, in, lister, c.cfg.CascadeSlack); cs != nil {
+		if cs := findCascade(inc, in, lister, c.cfg.CascadeSlack, c.cfg.LinkShare); cs != nil {
 			cs.apply(candidates, c.cfg.ExplainedFactor, c.wService, c.wType, c.wMag)
 		}
 	}

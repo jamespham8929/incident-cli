@@ -59,6 +59,8 @@ the exact output for the example incident.
   something else, and `cascade_reason` says what. ADR 0006 explains the pass.
   Both were added inside v1. A reader that ignores them still reads `score`
   right.
+- An anomaly from a query with `caller_view_of` has that key in `metadata`
+  too. The cascade pass uses it to compare the two sides of a hop (ADR 0007).
 - Scores are rounded to four decimal places.
 - `metadata`, `service_relation` and `cascade_reason` are left out when they
   are empty.
