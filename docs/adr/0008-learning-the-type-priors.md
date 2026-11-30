@@ -118,3 +118,18 @@ The predictions in 2ced058:
 - The benchmark test pins both runs as hit counts. platform-mcp's gym test
   pins the ranks with the learned priors. A change that moves either
   fails CI.
+
+## Later: scenarios where the type decides
+
+platform-mcp's ADR 0006 added eight gym scenarios where the type decides the
+rank. In each one, a deploy and a config change hit the same service, 10 or
+60 seconds apart, and only one is the cause. They were pushed with
+predictions before they were recorded, and 15 of 16 held.
+
+Five of the eight ranks moved between the built-in and the learned priors.
+The learned priors put the config change first in all eight. With the
+built-in priors, a deploy outranks a config change up to 23 seconds newer.
+With the learned ones, a config change outranks a deploy up to 153 seconds
+newer. The set is balanced, so it cannot say which priors are right. But it
+shows how much timing a learned prior can override. The built-in priors stay
+the default.
