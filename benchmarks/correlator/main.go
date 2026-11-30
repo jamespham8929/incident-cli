@@ -92,54 +92,23 @@ func main() {
 	priorsPath := flag.String("priors", "", "type priors file from incident priors fit, in place of the built-in ones")
 	flag.Parse()
 
-	rng := rand.New(rand.NewSource(*seed))
-	services := allServices()
-
-	exactCfg := timeline.DefaultConfig()
-	graphCfg := timeline.DefaultConfig()
+	var priors map[timeline.EventSource]float64
 	priorsName := "built-in"
 	if *priorsPath != "" {
-		priors, err := timeline.LoadPriors(*priorsPath)
+		var err error
+		priors, err = timeline.LoadPriors(*priorsPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		exactCfg.TypePriors = priors
-		graphCfg.TypePriors = priors
 		priorsName = *priorsPath
 	}
-	exact := timeline.NewCorrelator(exactCfg)
-
-	decay := timeline.DefaultGraphConfig()
-	decay.UpstreamDecay = *upstreamDecay
-	decay.DownstreamDecay = *downstreamDecay
-	graphCfg.Graph = timeline.NewDependencyGraph(estate, decay)
-	graphed := timeline.NewCorrelator(graphCfg)
-
-	var (
-		exactAll, graphAll           result
-		exactSame, graphSame         result
-		exactUpstream, graphUpstream result
-	)
-
-	var built []trial
-	for i := 0; i < *trials; i++ {
-		tr := buildTrial(rng, services, *noise, *upstreamShare)
-		built = append(built, tr)
-
-		exactRank := rankOfTrue(exact.Rank(tr.incident, tr.events))
-		graphRank := rankOfTrue(graphed.Rank(tr.incident, tr.events))
-
-		exactAll.record(exactRank)
-		graphAll.record(graphRank)
-		if tr.upstream {
-			exactUpstream.record(exactRank)
-			graphUpstream.record(graphRank)
-		} else {
-			exactSame.record(exactRank)
-			graphSame.record(graphRank)
-		}
-	}
+	exact, graphed := newModels(priors, *upstreamDecay, *downstreamDecay)
+	built := buildTrials(*seed, *trials, *noise, *upstreamShare)
+	s := scoreTrials(built, exact, graphed)
+	exactAll, graphAll := s.exactAll, s.graphAll
+	exactSame, graphSame := s.exactSame, s.graphSame
+	exactUpstream, graphUpstream := s.exactUpstream, s.graphUpstream
 
 	if *exportDir != "" {
 		if err := exportScenarios(*exportDir, built, *seed, *noise, *upstreamShare, exact, graphed); err != nil {
@@ -164,6 +133,57 @@ func main() {
 		exactSame.n, exactSame.precision(), graphSame.precision())
 	fmt.Printf("%-24s %8d %12.3f %10.3f\n", "upstream dependency",
 		exactUpstream.n, exactUpstream.precision(), graphUpstream.precision())
+}
+
+// newModels builds the two models the benchmark compares. Nil priors keep
+// the built-in ones.
+func newModels(priors map[timeline.EventSource]float64, upstreamDecay, downstreamDecay float64) (exact, graphed *timeline.Correlator) {
+	exactCfg := timeline.DefaultConfig()
+	exactCfg.TypePriors = priors
+	graphCfg := timeline.DefaultConfig()
+	graphCfg.TypePriors = priors
+	decay := timeline.DefaultGraphConfig()
+	decay.UpstreamDecay = upstreamDecay
+	decay.DownstreamDecay = downstreamDecay
+	graphCfg.Graph = timeline.NewDependencyGraph(estate, decay)
+	return timeline.NewCorrelator(exactCfg), timeline.NewCorrelator(graphCfg)
+}
+
+// buildTrials makes n trials from one seed. Ranking does not use the random
+// source, so the same seed always gives the same trials.
+func buildTrials(seed int64, n, noise int, upstreamShare float64) []trial {
+	rng := rand.New(rand.NewSource(seed))
+	services := allServices()
+	out := make([]trial, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, buildTrial(rng, services, noise, upstreamShare))
+	}
+	return out
+}
+
+type scores struct {
+	exactAll, graphAll           result
+	exactSame, graphSame         result
+	exactUpstream, graphUpstream result
+}
+
+// scoreTrials ranks every trial with both models.
+func scoreTrials(trials []trial, exact, graphed *timeline.Correlator) scores {
+	var s scores
+	for _, tr := range trials {
+		exactRank := rankOfTrue(exact.Rank(tr.incident, tr.events))
+		graphRank := rankOfTrue(graphed.Rank(tr.incident, tr.events))
+		s.exactAll.record(exactRank)
+		s.graphAll.record(graphRank)
+		if tr.upstream {
+			s.exactUpstream.record(exactRank)
+			s.graphUpstream.record(graphRank)
+		} else {
+			s.exactSame.record(exactRank)
+			s.graphSame.record(graphRank)
+		}
+	}
+	return s
 }
 
 // buildTrial plants one true cause and surrounds it with noise. The ground truth

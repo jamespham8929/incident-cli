@@ -116,3 +116,26 @@ func TestResultMetrics(t *testing.T) {
 	assert.InDelta(t, 0.25, r.precision(), 1e-9)
 	assert.InDelta(t, (1.0+0.5+0.25)/4, r.meanReciprocalRank(), 1e-9)
 }
+
+// TestLearnedPriorsOnTheBenchmark pins the numbers ADR 0008 reports. The
+// priors in testdata/priors-gym.json are platform-mcp's gym/priors-learned.json,
+// fitted on 15 gym runs. Most gym deploys are distractions, but 70% of this
+// benchmark's causes are deploys, so the learned priors do worse here.
+func TestLearnedPriorsOnTheBenchmark(t *testing.T) {
+	decay := timeline.DefaultGraphConfig()
+	trials := buildTrials(7, 4000, 12, 0.35)
+	exact, graphed := newModels(nil, decay.UpstreamDecay, decay.DownstreamDecay)
+	builtIn := scoreTrials(trials, exact, graphed)
+
+	priors, err := timeline.LoadPriors("../../testdata/priors-gym.json")
+	require.NoError(t, err)
+	exact, graphed = newModels(priors, decay.UpstreamDecay, decay.DownstreamDecay)
+	learned := scoreTrials(trials, exact, graphed)
+
+	// Hits out of 4000. The README and the ADR print them as 0.809, 0.813,
+	// 0.780 and 0.785.
+	assert.Equal(t, 3238, builtIn.exactAll.hits)
+	assert.Equal(t, 3253, builtIn.graphAll.hits)
+	assert.Equal(t, 3119, learned.exactAll.hits)
+	assert.Equal(t, 3142, learned.graphAll.hits)
+}

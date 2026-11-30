@@ -265,6 +265,14 @@ The format is `incident-cli/labeled-runs/v1`, and
 incident gym writes labeled runs with `gym replay --labels`. `--groups` fits
 on some runs and leaves the rest for testing.
 
+We tried it on the gym, with predictions pushed first. A fit on 15 gym runs
+lowered deploys from 0.90 to 0.55, because most gym deploys are distractions
+we planted. No gym rank moved, on the 8 runs left out or on the 15 fitted.
+On the synthetic benchmark, 70% of the causes are deploys, and precision@1
+fell from 0.809 to 0.780. So the built-in priors stay the default. A fit
+learns the mix of the runs it gets, and the gym's mix is ours.
+[ADR 0008](docs/adr/0008-learning-the-type-priors.md) has the numbers.
+
 ### Output for other tools
 
 `--output json` prints the timeline and the ranked causes as one JSON document.
