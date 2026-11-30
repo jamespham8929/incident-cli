@@ -218,9 +218,10 @@ a quantile from coarse buckets can read the same on both sides.
 platform-mcp's incident gym found both problems. The cascade pass took its
 first five incidents from 0 of 5 to 5 of 5. On ten held-out incidents, it got
 5 of 10, and four misses went one service too deep. The hop check fixes two of
-them. All 15 incidents have now shaped the rules, so the gym's next held-out
-set is the real test. [ADR 0006](docs/adr/0006-symptoms-and-cascades.md) and
-[ADR 0007](docs/adr/0007-where-a-shift-is-added.md) have the details.
+them. Then the gym judged the hop check on eight new incidents, pushed with
+predictions before they were recorded. It named the cause first in 7 of 8,
+and every prediction held. [ADR 0006](docs/adr/0006-symptoms-and-cascades.md)
+and [ADR 0007](docs/adr/0007-where-a-shift-is-added.md) have the details.
 
 ### Ruling out chaos first
 

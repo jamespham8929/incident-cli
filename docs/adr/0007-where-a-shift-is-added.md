@@ -66,6 +66,16 @@ on both sides, or jump a bucket on one side only.
   checkout-latency scenarios now pass. Nothing that passed before failed.
   All 15 shaped this rule now, so platform-mcp needs a new held-out set to
   judge it.
+- platform-mcp's ADR 0005 judged it on eight new incidents. They were pushed
+  with predictions before they were recorded, and this code did not change
+  while they were scored. The cause ranked first in 7 of 8, and every
+  prediction held. The miss was a harmless flag on checkout one minute
+  before the delay, the trade ADR 0006 accepted.
+- In the gym, a fault on a service leaves its handlers with about half of
+  the shift its callers see. A fault below it leaves them with all of it. So
+  `LinkShare` has room on both sides. A service that calls its dependency
+  three times for each request would sit on the line, because its handlers
+  would hold three delays and its callers four.
 - The gym replaced its p99 latency queries with the means. At first we added
   the means next to the p99 queries. That doubled the latency symptoms, and
   they crowded the top three. In inventory-latency-inventory-flag the cause
