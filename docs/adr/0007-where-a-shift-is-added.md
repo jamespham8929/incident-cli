@@ -66,10 +66,11 @@ on both sides, or jump a bucket on one side only.
   checkout-latency scenarios now pass. Nothing that passed before failed.
   All 15 shaped this rule now, so platform-mcp needs a new held-out set to
   judge it.
-- Adding the mean latency queries cost one rank. In
-  inventory-latency-inventory-flag, the new symptoms tie with the cause at
-  half score, and the cause fell from third to below the top three. The flag
-  still ranks first, as ADR 0006 already accepted.
+- The gym replaced its p99 latency queries with the means. At first we added
+  the means next to the p99 queries. That doubled the latency symptoms, and
+  they crowded the top three. In inventory-latency-inventory-flag the cause
+  fell out of it. With the means alone, the top three is as good as before or
+  better. One query per measure on each side is enough.
 - frontend-latency still misses. Only one hop is slow there, frontend's calls
   to checkout. A delay in frontend's network and one in checkout's look the
   same, and nothing measures frontend's callers. A load balancer's metrics
